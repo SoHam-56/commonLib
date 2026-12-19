@@ -291,6 +291,52 @@ package sienna_fmt_pkg;
     return {x[DATA_WIDTH-1], {(DATA_WIDTH - 1) {1'b0}}};
 `endif
   endfunction
+
+  // The build's format as a code a host reads (the FPGA kit's info register): fp32 0, bf16 1, int8 2.
+  localparam logic [7:0] FORMAT_CODE =
+`ifdef FMT_INT8
+      8'd2;
+`elsif FMT_BF16
+      8'd1;
+`else
+      8'd0;
+`endif
+
+  // A constant scale that is a positive normal power of two, c = 2^k: k, else POW2_NONE (int8: always POW2_NONE). No calls inside: a
+  // constant function (DC ELAB-425).
+  localparam int POW2_NONE = 1024;  // no k reaches it (|k| < 2^(EXPONENT_WIDTH-1)); a positive literal (the package parsers read no sign)
+  function automatic int fmt_pow2_k(input logic [DATA_WIDTH-1:0] c);
+`ifdef FMT_INT8
+    return POW2_NONE;
+`else
+    automatic int e;
+    e = int'(c[DATA_WIDTH-2-:EXPONENT_WIDTH]);
+    if (c[DATA_WIDTH-1] || e == 0 || e == (1 << EXPONENT_WIDTH) - 1 || c[MANTISSA_WIDTH-1:0] != '0) return POW2_NONE;
+    return e - ((1 << (EXPONENT_WIDTH - 1)) - 1);
+`endif
+  endfunction
+
+  // x * 2^k (k from fmt_pow2_k) by the exponent, fmt_mul's words for that product: a subnormal or zero input and an underflow give a signed
+  // zero, an overflow a signed infinity, a NaN the canonical quiet NaN; an infinity stays. int8: x (its scale is the next layer's).
+  /* verilator lint_off UNUSEDSIGNAL */
+  function automatic logic [DATA_WIDTH-1:0] fmt_scale_pow2(input logic [DATA_WIDTH-1:0] x, input int k);
+`ifdef FMT_INT8
+    return x;
+`else
+    automatic logic sign;
+    automatic int e;
+    automatic int ne;
+    automatic logic [MANTISSA_WIDTH-1:0] man;
+    sign = x[DATA_WIDTH-1];
+    e    = int'(x[DATA_WIDTH-2-:EXPONENT_WIDTH]);
+    man  = x[MANTISSA_WIDTH-1:0];
+    ne   = e + k;
+    if (e == (1 << EXPONENT_WIDTH) - 1) return (man != '0) ? {1'b0, {EXPONENT_WIDTH{1'b1}}, 1'b1, {(MANTISSA_WIDTH - 1) {1'b0}}} : x;
+    if (e == 0 || ne <= 0) return {sign, {(DATA_WIDTH - 1) {1'b0}}};
+    if (ne >= (1 << EXPONENT_WIDTH) - 1) return {sign, {EXPONENT_WIDTH{1'b1}}, {MANTISSA_WIDTH{1'b0}}};
+    return {sign, EXPONENT_WIDTH'(ne), man};
+`endif
+  endfunction
   /* verilator lint_restore */
 
 endpackage
