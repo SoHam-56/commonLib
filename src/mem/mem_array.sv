@@ -37,7 +37,9 @@ module mem_array #(
     output logic [NR-1:0][WIDTH-1:0] rdata_o
 );
   /* verilator lint_off UNUSEDSIGNAL */
-  logic [WIDTH-1:0] mem[DEPTH];  // the flop array (IMPL FLOPS; kept by name for the benches that trace it)
+  // The flop array (IMPL FLOPS; kept by name for the benches that trace it). Every array in this file is written by a plain always @(posedge),
+  // not always_ff: simulation's ZERO_INIT initial is a second writer, which IEEE 1800 9.2.2.4 forbids for an always_ff variable (VCS ICPD).
+  logic [WIDTH-1:0] mem[DEPTH];
   /* verilator lint_on UNUSEDSIGNAL */
 
   if (WIDTH % MASK_W != 0 || MASK_W < 1) begin : G_BAD_MASK
@@ -57,7 +59,7 @@ module mem_array #(
   end
 
   if (IMPL == "FLOPS") begin : G_FLOP_WRITE
-    always_ff @(posedge clk_i)
+    always @(posedge clk_i)
       for (int p = 0; p < NW; p++)
         if (we_i[p])
           for (int u = 0; u < MU; u++)
@@ -233,7 +235,7 @@ module mem_bank_sp #(
   // Literal attributes (Vivado takes no parameter there); other tools ignore them, and an ASIC flow replaces the module by name.
   if (ROWS <= 64) begin : G_DIST
     (* ram_style = "distributed" *) logic [WIDTH-1:0] mem[ROWS];
-    always_ff @(posedge clk_i)
+    always @(posedge clk_i)
       if (we_i) begin
         for (int u = 0; u < MU; u++) if (wmask_i[u]) mem[addr_i][u*MASK_W+:MASK_W] <= wdata_i[u*MASK_W+:MASK_W];
       end else if (re_i) rdata_o <= mem[addr_i];
@@ -246,7 +248,7 @@ module mem_bank_sp #(
 `endif
   end else begin : G_AUTO
     logic [WIDTH-1:0] mem[ROWS];
-    always_ff @(posedge clk_i)
+    always @(posedge clk_i)
       if (we_i) begin
         for (int u = 0; u < MU; u++) if (wmask_i[u]) mem[addr_i][u*MASK_W+:MASK_W] <= wdata_i[u*MASK_W+:MASK_W];
       end else if (re_i) rdata_o <= mem[addr_i];
@@ -281,7 +283,7 @@ module mem_bank_dp #(
 );
   if (ROWS <= 64) begin : G_DIST  // as mem_bank_sp
     (* ram_style = "distributed" *) logic [WIDTH-1:0] mem[ROWS];
-    always_ff @(posedge clk_i) begin
+    always @(posedge clk_i) begin
       if (we_i) for (int u = 0; u < MU; u++) if (wmask_i[u]) mem[waddr_i][u*MASK_W+:MASK_W] <= wdata_i[u*MASK_W+:MASK_W];
       if (re_i) rdata_o <= mem[raddr_i];
     end
@@ -294,7 +296,7 @@ module mem_bank_dp #(
 `endif
   end else begin : G_AUTO
     logic [WIDTH-1:0] mem[ROWS];
-    always_ff @(posedge clk_i) begin
+    always @(posedge clk_i) begin
       if (we_i) for (int u = 0; u < MU; u++) if (wmask_i[u]) mem[waddr_i][u*MASK_W+:MASK_W] <= wdata_i[u*MASK_W+:MASK_W];
       if (re_i) rdata_o <= mem[raddr_i];
     end
