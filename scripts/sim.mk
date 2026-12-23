@@ -1,7 +1,7 @@
 # The simulator of every build that includes this: SIM ?= verilator (default) or vcs, any other value stops make; include it with an absolute path.
 SIM ?= verilator
 SIMS = verilator vcs
-# a goal named vcs (vcs, vcs16, vcs-lint, ArithmeticLibrary's <unit>-vcs, <unit>-vcs16) is a VCS run whatever SIM the environment holds
+# a goal named vcs (vcs, vcs16, vcs-lint, commonLib's <unit>-vcs, <unit>-vcs16) is a VCS run whatever SIM the environment holds
 VCS_GOALS = $(filter vcs vcs% %-vcs %-vcs16,$(MAKECMDGOALS))
 ifneq ($(VCS_GOALS),)
 ifeq ($(origin SIM),command line)

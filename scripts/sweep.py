@@ -16,7 +16,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
-sys.path.insert(0, os.path.join(ROOT, "models"))
+sys.path.insert(0, os.path.join(ROOT, "Arithmetic", "models"))
 import fmt_pkg  # noqa: E402
 import int8_vectors  # noqa: E402
 import ipu  # noqa: E402
@@ -32,7 +32,7 @@ PARAM_SLICES = [("params", {"split": 64})] + [("params_random", {"n": 10**8 // 8
 PLAN = {  # (fmt, kind[/DATA_WIDTH[/EXT_DATA_WIDTH]]): [(mode, args)], the gate table's rows: fmt_mul and fmt_add at every width, the package
     # functions fmt_greater_than (cmp) and fmt_relu, and the units fp32ToBf16, int8Requantizer and int8QuantizedAdder (no wrapper; swept so the miss list covers them)
     ("fp32", "mul"): [("dense2", {})] + RANDOM_SLICES(10**8), ("fp32", "add"): [("dense2", {})] + RANDOM_SLICES(10**8) + CANCEL_SLICES(10**7),  # 32 is every fp32 width:
-    ("fp32", "add@lane"): [("dense2", {})] + RANDOM_SLICES(10**8) + CANCEL_SLICES(10**7),  # the accumulator rule above, and GPNAE's lane rule on |t| here
+    ("fp32", "add@lane"): [("dense2", {})] + RANDOM_SLICES(10**8) + CANCEL_SLICES(10**7),  # the accumulator rule above, and the lane rule on |t| here
     ("fp32", "cmp"): [("dense2", {})] + RANDOM_SLICES(10**8), ("fp32", "relu"): [("dense1", {})] + RANDOM_SLICES(10**8), ("fp32", "narrow"): RANDOM_SLICES(10**7),
     ("bf16", "mul/16/32"): PAIRS16_SLICES, ("bf16", "mul/16/16"): PAIRS16_SLICES, ("bf16", "add"): [("dense2", {})] + RANDOM_SLICES(10**8) + CANCEL_SLICES(10**7), ("bf16", "add/16"): PAIRS16_SLICES,
     ("bf16", "cmp"): PAIRS16_SLICES, ("bf16", "relu"): [("unary16", {})], ("bf16", "narrow"): WORDS32_SLICES,

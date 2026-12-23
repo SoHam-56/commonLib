@@ -1,11 +1,17 @@
-# ArithmeticLibrary
+# commonLib
 
-Arithmetic units in SystemVerilog (fp32, bf16 and int8 adders and multipliers, the int8 requantizer and quantized adder, the fp32-to-bf16 narrower, credit links, the memory array), each with a bench against a reference (SoftFloat, a C model through DPI, or the Python models in `models/`).
+Reusable SystemVerilog building blocks for hardware designs, each with a bench against a reference:
+
+| Folder | What it holds |
+|---|---|
+| `Arithmetic/` | fp32, bf16 and int8 adders and multipliers, the int8 requantizer and quantized adder, the fp32-to-bf16 narrower, and the format package and wrappers. Checked against SoftFloat, a C model through DPI, or the Python models in `Arithmetic/models/` |
+| `Memory/` | RAMs (`src/ram/`) and FIFOs (`src/fifo/`), named by their ports and read timing |
+| `Credit/` | credit-based stream links: the interface, the counter, register stages and a protocol checker |
 
 The two int8 units take real scales encoded by the host (`ipu.encode_scale`, `ipu.encode_add`), so they work for any scale within the encoder's domain (the adder refuses input-to-output scale ratios of 2^23 or more), not one framework's arithmetic:
 
-- `int8Requantizer` (`src/quantized/`) turns an int32 sum into an int8 output: it multiplies by the channel's scale, held as a 24-bit mantissa and a right shift, rounds half up, adds the zero point and clamps (4 cycles).
-- `int8QuantizedAdder` (`src/quantized/`) adds two int8 tensors with different scales, as a residual connection does: each input's offset from its zero point is multiplied by its scale ratio (two 32-bit mantissas on one shared shift), then rounded, offset and clamped like the requantizer (6 cycles).
+- `int8Requantizer` (`Arithmetic/src/quantized/`) turns an int32 sum into an int8 output: it multiplies by the channel's scale, held as a 24-bit mantissa and a right shift, rounds half up, adds the zero point and clamps (4 cycles).
+- `int8QuantizedAdder` (`Arithmetic/src/quantized/`) adds two int8 tensors with different scales, as a residual connection does: each input's offset from its zero point is multiplied by its scale ratio (two 32-bit mantissas on one shared shift), then rounded, offset and clamped like the requantizer (6 cycles).
 
 Both are checked against the exact real-valued result: every output must be within one output step, or 1%, of it.
 
@@ -13,14 +19,14 @@ Both are checked against the exact real-valued result: every output must be with
 
 A design built on this library picks its number format with one define, `+define+FMT_FP32`, `FMT_BF16` or `FMT_INT8` (no define is fp32); `make FMT=<f>` sets it (`scripts/fmt.mk`). Only two kinds of code read it:
 
-- `src/fmt/sienna_fmt_pkg.sv`, the format package: widths (`DATA_WIDTH`, `ACC_DATA_WIDTH`, `RESULT_DATA_WIDTH`, `BIAS_DATA_WIDTH`), latencies, format-dependent constants and steps (`LOWEST_VALUE`, `ONE_VALUE`, `DROPOUT_KEEP_SCALE`, `fmt_greater_than`, `fmt_relu`, `fmt_drop`), flags (`HAS_REQUANT_EPILOGUE`, `HAS_RESIDUAL_ADD`) and the int8 parameter bundles (1-bit placeholders in float builds). `models/fmt_pkg.py` is the one Python reader of it.
-- The arithmetic units and the two wrappers `src/fmt/fmt_mul.sv` and `fmt_add.sv`, which elaborate only the selected format's unit (fp32Multiplier and fp32Adder; bf16Multiplier, bf16WideMultiplier, bf16Adder and fp32ToBf16; int8Multiplier and int32Adder).
+- `Arithmetic/src/fmt/fmt_pkg.sv`, the format package: widths (`DATA_WIDTH`, `ACC_DATA_WIDTH`, `RESULT_DATA_WIDTH`, `BIAS_DATA_WIDTH`), latencies, format-dependent constants and steps (`LOWEST_VALUE`, `ONE_VALUE`, `DROPOUT_KEEP_SCALE`, `fmt_greater_than`, `fmt_relu`, `fmt_drop`), flags (`HAS_REQUANT_EPILOGUE`, `HAS_RESIDUAL_ADD`) and the int8 parameter bundles (1-bit placeholders in float builds). `Arithmetic/models/fmt_pkg.py` is the one Python reader of it.
+- The arithmetic units and the two wrappers `Arithmetic/src/fmt/fmt_mul.sv` and `fmt_add.sv`, which elaborate only the selected format's unit (fp32Multiplier and fp32Adder; bf16Multiplier, bf16WideMultiplier, bf16Adder and fp32ToBf16; int8Multiplier and int32Adder).
 
 Everything else carries plain words; the regression fails if any other file names a format.
 
 ## Units
 
-Every unit is pipelined: it takes a new operand pair every cycle (`valid_i`) and returns its result `done_o` a fixed number of cycles later. Latencies are the format package's (`sienna_fmt_pkg`); accuracy is what each unit's bench checks.
+Every unit is pipelined: it takes a new operand pair every cycle (`valid_i`) and returns its result `done_o` a fixed number of cycles later. Latencies are the format package's (`fmt_pkg`); accuracy is what each unit's bench checks.
 
 | Unit | Function | Latency (cycles) | Result |
 |---|---|---|---|
@@ -36,7 +42,7 @@ Every unit is pipelined: it takes a new operand pair every cycle (`valid_i`) and
 | `int8Requantizer` | int32 sum → int8 at a channel's scale | 4 | within one output step or 1% of the exact real value |
 | `int8QuantizedAdder` | two int8 tensors at different scales → int8 | 6 | within one output step or 1% of the exact real value |
 
-At 950 MHz (the clock the TYTAN engine of the same project reached; not measured for these units) each unit's throughput is 950 M results per second.
+Throughput is one result per clock cycle for every unit.
 
 ## Interface
 
@@ -47,9 +53,21 @@ A design uses the two format wrappers rather than the units directly, so the bui
 | `fmt_mul` | `DATA_WIDTH` (the format's word), `EXT_DATA_WIDTH` (the product's width: 2 × for int8 and bf16's widened product, the same for fp32) | `clk_i`, `rstn_i`, `valid_i`, `a_i`, `b_i` → `product_o`, `done_o` |
 | `fmt_add` | `DATA_WIDTH` (the sum's width) | `clk_i`, `rstn_i`, `valid_i`, `a_i`, `b_i` → `sum_o`, `done_o` |
 
-`credit_link_if` (`src/credit/`) is the stream interface the SIENNA designs use: the receiver grants one credit per free slot on `credit`, and the sender asserts `put` with `data` only while it holds one.
+`credit_link_if` (`Credit/src/`) is the stream interface: the receiver grants one credit per free slot on `credit`, and the sender asserts `put` with `data` only while it holds one.
 
-`mem_array` (`src/mem/`) is the memory array every SIENNA design keeps its banks in: `DEPTH` rows of `WIDTH` bits, `NW` write ports (a row each, under a mask of `WIDTH / MASK_W` units, the higher port winning a collision), `NR` read ports (a row each, registered one cycle after an enabled read with `SYNC_READ` 1, combinational with 0). It is one module boundary per array, so synthesis can replace it by name with a memory macro or an ideal stub while simulation keeps the flop array; nothing in it is reset. `make common-mem` runs its bench (`TB_mem_array`, three port shapes against a model, plus its `$fatal`).
+## Memories
+
+| Module | Name in words | What it is |
+|---|---|---|
+| `ram_mwnr` | RAM, m write and n read ports | the general memory: any port count, flops or banks of the two models below |
+| `ram_1rw_sync` | RAM, one shared read/write port, synchronous read | one bank as a single-port SRAM macro sees it |
+| `ram_1w1r_sync` | RAM, one write and one read port, synchronous read | one bank as a dual-port SRAM macro sees it |
+| `fifo_1w1r_fwft_credit` | FIFO, first word falls through, credit links on both sides | the oldest word is offered as soon as the reader holds a credit |
+| `fifo_1w1r_rdlat2_peek` | circular FIFO, read latency 2, peek output | `data_o` follows the read pointer by two cycles; `next_o` shows that word a cycle earlier |
+
+Each module has its own file. `ram_mwnr` instantiates the two bank models, so read all three files together. An ASIC flow replaces them by name with SRAM macros.
+
+`ram_mwnr` (`Memory/src/ram/`): `DEPTH` rows of `WIDTH` bits, `NW` write ports (a row each, under a mask of `WIDTH / MASK_W` units, the higher port winning a collision), `NR` read ports (a row each, registered one cycle after an enabled read with `SYNC_READ` 1, combinational with 0). It is one module boundary per array, so synthesis can replace it by name with a memory macro or an ideal stub while simulation keeps the flop array; nothing in it is reset. `make common-mem` runs its bench (`TB_ram_mwnr`, three port shapes against a model, plus its `$fatal`).
 
 ## Regression
 
@@ -64,7 +82,7 @@ make clean                          # remove the builds and logs
 
 Each point runs in a private copy of the working tree (git's files, ignored outputs left out) and passes only on its own verdict (the bench's `RESULT: PASSED`, the model check's 0 mismatches, each lint's count line with 0 errors), never on a clean exit alone. The regression fails if any point fails or did not run. `make help` lists the units.
 
-The layout: `src/` holds the RTL by function (`adders`, `multipliers`, `converters`, `dividers`, `quantized`, `fmt`, `credit`, `mem`), `testbenches/top/` the format bench `TB_fmt` and its harnesses, `testbenches/units/` every unit bench with its DPI references and SoftFloat, `models/` the Python models and `scripts/` the shell, make and Python helpers.
+The layout: each folder keeps its RTL in `src/` and its benches in `testbenches/`. In `Arithmetic/`, `src/` is split by function (`adders`, `multipliers`, `converters`, `dividers`, `quantized`, `fmt`), `testbenches/top/` holds the format bench `TB_fmt` and its harnesses, `testbenches/units/` every unit bench with its DPI references and SoftFloat, and `models/` the Python models. `scripts/`, the `Makefile` and `regression.py` at the root serve all three.
 
 `scripts/regress.py` is the regression engine every repo that holds this library uses for its own `make regression`.
 
@@ -72,10 +90,10 @@ The layout: `src/` holds the RTL by function (`adders`, `multipliers`, `converte
 
 Everything above runs on any Linux machine; nothing depends on the authors' servers.
 
-**You need:** GNU make, git, a C++ compiler with C++20 coroutines (g++ 10 or later), Verilator 5.035 built with that compiler (the version every regression runs on), and Python 3 with the packages in `requirements.txt` (tested with Python 3.11). The released Verilator 5.052 is not supported yet: it runs SystolicMesh's regression and SIENNA's fp32 and int8 points, but stops on bf16 builds (gpnae_tail.sv), on GPNAE's lane bench (a zero-delay warning in TB_gpnae) and on the lint gates (its new warnings, and its removal of --xml-only, which the hierarchy check reads). A Verilator configured with a g++ older than 10 omits the `-fcoroutines` its `--timing` builds need: put a `g++` wrapper that adds it first on `PATH`.
+**You need:** GNU make, git, a C++ compiler with C++20 coroutines (g++ 10 or later), Verilator 5.035 built with that compiler (the version every regression runs on), and Python 3 with the packages in `requirements.txt` (tested with Python 3.11). Verilator 5.054 also runs the full regression. A Verilator configured with a g++ older than 10 omits the `-fcoroutines` its `--timing` builds need: put a `g++` wrapper that adds it first on `PATH`.
 
 ```bash
-git clone https://github.com/SoHam-56/ArithmeticLibrary.git && cd ArithmeticLibrary
+git clone https://github.com/SoHam-56/commonLib.git && cd commonLib
 python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt   # every make below runs in this shell
 make -j8 regression
 ```
@@ -88,7 +106,7 @@ Activate the venv in the shell that runs make: some checks call `python3` direct
 
 Every regression above runs on Verilator by default. The same regression also runs on Synopsys VCS, a 4-state simulator: it also models unknown (X) and floating (Z) bit values, which Verilator, a 2-state simulator, turns into 0 or 1.
 
-**The authors have not run the VCS path yet** (no VCS license where it was written). The commands, the gates and the parsers are in place and checked without VCS; your run is the first real one.
+The VCS path was last run on 2026-12-22, before the `Memory/src/fifo/` bench was added: every gated point passed (62 of 62). Five points are Verilator-only, and the lint points are reported without gating.
 
 **You need:** `vcs` on your `PATH` with a working license, a C++ compiler VCS can call, GNU make, and Python 3 with `pip install -r requirements.txt`.
 
@@ -98,7 +116,7 @@ Every regression above runs on Verilator by default. The same regression also ru
 make -j4 regression SIM=vcs
 ```
 
-**Read the table** (also written to `results/regression/regression.log`). Each row is one check: its name, its verdict, its time and its log. The last line is the overall verdict, for example `ARITHMETICLIBRARY REGRESSION PASS: 57 of 57 gated points passed; 12 reported, not gated; 4 not applicable to vcs`.
+**Read the table** (also written to `results/regression/regression.log`). Each row is one check: its name, its verdict, its time and its log. The last line is the overall verdict, for example `COMMONLIB REGRESSION PASS: 57 of 57 gated points passed; 12 reported, not gated; 4 not applicable to vcs`.
 
 | Verdict | Meaning |
 |---|---|

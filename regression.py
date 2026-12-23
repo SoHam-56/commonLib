@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ArithmeticLibrary's make regression: every unit bench and model check once (the benches fix their own formats), then one table."""
+"""commonLib's make regression: every unit bench and model check once (the benches fix their own formats), then one table."""
 
 import contextlib
 import glob
@@ -22,7 +22,8 @@ POINTS = [  # (unit, target, need, bad, firing scan)
     ("common", "dump32", TB, TB_BAD, True), ("common", "ipu", TB, TB_BAD, True),
     ("common", "fpu", TB, TB_BAD, True), ("common", "truth", TB + (r"^truth selftest: \d+ checks, 0 failures$",), TB_BAD, True),
     ("common", "credit", (r"^credit lint: 0 warnings, 0 errors$",), (r"credit FAIL",), False),  # and CREDIT_OK 'credit OK' lines; the fault modes' lines quote the assertions they fire
-    ("common", "mem", (r"^mem lint: 0 warnings, 0 errors$", r"^mem OK: 5 of 5 checks passed$"), (r"mem FAIL",), False),  # mem_array: 3 bench modes, the $fatal and TB_mem_banked (two bank depths, its fault); the fatal's line quotes it
+    ("common", "mem", (r"^mem lint: 0 warnings, 0 errors$", r"^mem OK: 5 of 5 checks passed$"), (r"mem FAIL",), False),  # ram_mwnr: 3 bench modes, the $fatal and TB_ram_mwnr_banked (two bank depths, its fault); the fatal's line quotes it
+    ("common", "fifo", (r"^fifo lint: 0 warnings, 0 errors$", r"^fifo OK: 3 of 3 runs passed$", r"^fifo fault: a_fifo_room fired$"), (r"fifo FAIL",), False),  # both FIFOs against a queue in three shapes; the fault fires a_fifo_room
     ("common", "mulpipe", (r"^mulpipe lint: 0 warnings, 0 errors$", r"^mulpipe OK: 9 of 9 shapes passed$"), (r"mulpipe FAIL",), False),  # intMulPipe in every shape the units use
     ("common", "mulpipe_dsp", (r"^mulpipe FPGA_DSP lint: 0 warnings, 0 errors$", r"^mulpipe FPGA_DSP OK: 9 of 9 shapes passed$"), (r"mulpipe FPGA_DSP FAIL",), False),  # the same with the FPGA build's DSP product
     ("fp32Adder", "verilator", (r"^SUCCESS: All \d+ vectors passed",), TB_BAD, True),
@@ -48,11 +49,11 @@ POINTS += [(u, "lint", (rf"^lint {top}: 0 warnings, 0 errors$",), LINT_BAD, True
 POINTS += [("bf16WideMultiplier", "dsp", TB + (r"^bf16WideMultiplier: \d+ .* 0 errors", r"^lint bf16WideMultiplier FPGA_DSP: 0 warnings, 0 errors$"), TB_BAD, True)]  # the FPGA build's DSP product
 MUTANT_OK = (r"^mutant \S+ caught by its bench: ",)
 MUTANT_BAD = (r"SURVIVED", r"^mutant \S+ FAIL")
-POINTS += [(u, "mutant", MUTANT_OK, MUTANT_BAD, False) for u, *_ in NEW_UNITS]  # testbenches/units/<unit>_mutant.sed: a planted fault the unit's own bench must fail
-POINTS += [("common", "pkg_mutant", MUTANT_OK, MUTANT_BAD, False)]  # the define map's planted fault against TB_sienna_fmt_map
+POINTS += [(u, "mutant", MUTANT_OK, MUTANT_BAD, False) for u, *_ in NEW_UNITS]  # Arithmetic/testbenches/units/<unit>_mutant.sed: a planted fault the unit's own bench must fail
+POINTS += [("common", "pkg_mutant", MUTANT_OK, MUTANT_BAD, False)]  # the define map's planted fault against TB_fmt_map
 def mutant_total():
-    """fmt's mutant count: one per line of testbenches/top/mutants.list, two for a 'y' line (TB_fmt and the sweep)."""
-    rows = [ln.rstrip("\n").split("|") for ln in open(os.path.join(ROOT, "testbenches", "top", "mutants.list")) if ln.strip() and not ln.startswith("#")]
+    """fmt's mutant count: one per line of Arithmetic/testbenches/top/mutants.list, two for a 'y' line (TB_fmt and the sweep)."""
+    rows = [ln.rstrip("\n").split("|") for ln in open(os.path.join(ROOT, "Arithmetic", "testbenches", "top", "mutants.list")) if ln.strip() and not ln.startswith("#")]
     return sum(2 if r[6] == "y" else 1 for r in rows)
 
 
@@ -108,8 +109,8 @@ def vcs_lint_recorded(labels, path=VCS_LINT_BASELINE):
     return all(x in have for x in labels)
 
 
-class ArilSpec(regress.Spec):
-    title = "ARITHMETICLIBRARY REGRESSION"
+class LibrarySpec(regress.Spec):
+    title = "COMMONLIB REGRESSION"
     artifacts = ()  # each bench's dumps stay in its Verilator directory
     drop = ("RANDOM",)  # the Makefile's int8Requantizer and int8QuantizedAdder recipes take it with ?=: a caller's would change a point's vectors (FMT: regress.MAKE_VARS)
 
@@ -165,6 +166,8 @@ class ArilSpec(regress.Spec):
             need = (r"^credit lint: not applicable to VCS",)
         if t == "mem":
             need = (r"^mem lint: not applicable to VCS", r"^mem OK: 5 of 5 checks passed$")
+        if t == "fifo":
+            need = (r"^fifo lint: not applicable to VCS", r"^fifo OK: 3 of 3 runs passed$", r"^fifo fault: a_fifo_room fired$")
         if t == "mulpipe":
             need = (r"^mulpipe lint: not applicable to VCS", r"^mulpipe OK: 9 of 9 shapes passed$")
         if t == "mulpipe_dsp":
@@ -178,7 +181,7 @@ class ArilSpec(regress.Spec):
         return v
 
 
-SPEC = ArilSpec(ROOT, os.path.join(ROOT, "results", "regression"))
+SPEC = LibrarySpec(ROOT, os.path.join(ROOT, "results", "regression"))
 
 
 # ── self-tests (the engine's and this list's; no simulator) ──
@@ -317,7 +320,7 @@ def test_points_and_commands():
         raise AssertionError("parse accepted intAdder/nosuch")
 
 
-NO_POINT_SRC = ("src/dividers/fp32Divider.sv", "src/dividers/divu.sv", "src/multipliers/R4Booth.sv")  # sources with no bench of their own: fp32Divider (no instance since GPNAE's Taylor lane), R4Booth (in karatsuba's)
+NO_POINT_SRC = ("Arithmetic/src/dividers/fp32Divider.sv", "Arithmetic/src/dividers/divu.sv", "Arithmetic/src/multipliers/R4Booth.sv")  # sources with no bench of their own: fp32Divider (no instance yet), R4Booth (in karatsuba's)
 MAKE_UNITS = re.search(r"(?m)^UNITS\s*=((?:.*\\\n)*.*)$", open(os.path.join(ROOT, "Makefile")).read()).group(1).replace("\\", " ").split()  # the Makefile's units
 
 
@@ -328,7 +331,7 @@ def test_every_unit_has_points():
     missing = [u for u in MAKE_UNITS if u not in listed]
     assert len(MAKE_UNITS) >= 17 and not missing and listed <= set(MAKE_UNITS), f"units without a make regression point: {missing}"
     mk = open(os.path.join(ROOT, "Makefile")).read()
-    benches = [os.path.basename(p)[:-3] for p in glob.glob(os.path.join(ROOT, "testbenches", "*", "TB_*.sv"))]
+    benches = [os.path.basename(p)[:-3] for p in glob.glob(os.path.join(ROOT, "**", "testbenches", "**", "TB_*.sv"), recursive=True)]
     orphans = [b for b in benches if b not in mk and b[3:] not in mk]
     assert len(benches) >= 18 and not orphans, f"benches the Makefile never names: {orphans}"
     assert all(os.path.exists(os.path.join(ROOT, p)) for p in NO_POINT_SRC)
@@ -350,7 +353,7 @@ def test_mutants_are_pinned():
     assert SPEC.verdict("fmt/mutants", f"mutants: {MUTANT_TOTAL} of {MUTANT_TOTAL} caught\n", 0) == "PASS"
     assert SPEC.verdict("fmt/mutants", f"mutants: {MUTANT_TOTAL - 1} of {MUTANT_TOTAL - 1} caught\n", 0) != "PASS"
     for u, *_ in NEW_UNITS:
-        assert f"{u}/mutant" in TABLE and os.path.exists(os.path.join(ROOT, "testbenches", "units", f"{u}_mutant.sed")), u
+        assert f"{u}/mutant" in TABLE and os.path.exists(os.path.join(ROOT, "Arithmetic", "testbenches", "units", f"{u}_mutant.sed")), u
         assert SPEC.verdict(f"{u}/mutant", "mutant x SURVIVED its bench\n", 1) != "PASS", u
     assert SPEC.verdict("common/pkg_mutant", "mutant x caught by its bench: 1 errors\n", 0) == "PASS"
 
@@ -374,8 +377,8 @@ controls OK: no define elaborates fp32
 controls OK: a sweep harness missing WRAPPER_DATA_WIDTH does not build
 controls OK: a sweep harness missing EXT_DATA_WIDTH does not build
 controls OK: a misdecoded sweep fails: FAIL (every gated row is decided by the floor) (n 16777216 miss 0, floor_only 16777216)
-controls OK: a warning planted in existing code fails the lint gate: NEW WARNING add_fp32: %Warning-UNUSEDSIGNAL: src/adders/fp32Adder.sv:266
-controls OK: a warning planted in new code fails the lint gate: NEW WARNING add_fp32: %Warning-UNUSEDSIGNAL: src/fmt/fmt_add.sv:45
+controls OK: a warning planted in existing code fails the lint gate: NEW WARNING add_fp32: %Warning-UNUSEDSIGNAL: Arithmetic/src/adders/fp32Adder.sv:266
+controls OK: a warning planted in new code fails the lint gate: NEW WARNING add_fp32: %Warning-UNUSEDSIGNAL: Arithmetic/src/fmt/fmt_add.sv:45
 controls OK: a %Warning line with no location fails the lint gate
 controls OK: make lint-baseline refuses to re-record over a changed existing file
 controls OK: fp32 fmt_mul -GDATA_WIDTH=16 refused
@@ -617,7 +620,7 @@ def test_regression_target():
 
 
 def _vcs_spec():
-    spec = ArilSpec(ROOT, "")
+    spec = LibrarySpec(ROOT, "")
     spec.sim = "vcs"
     return spec
 

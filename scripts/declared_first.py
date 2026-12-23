@@ -3,7 +3,7 @@
 IEEE 1800 requires and as VCS (Error-[IND]) and Design Compiler (VER-954, VER-956) enforce; Verilator accepts the other order, so its
 lint cannot catch it. Prints one line, 'declared-first <label>: N errors', every slang error above it, and exits 1 on any error.
 
-  declared_first.py --label "mesh int8" --top SystolicMesh -D FMT_INT8 -D SYNTHESIS [-G MODE=1] [--timescale 1ns/1ps] [-I dir] [-f list.f] file.sv ...
+  declared_first.py --label "top int8" --top my_top -D FMT_INT8 -D SYNTHESIS [-G MODE=1] [--timescale 1ns/1ps] [-I dir] [-f list.f] file.sv ...
 
 A -f list takes Verilator/VCS file-list syntax: one path per line, relative to the list's directory (or --root), +incdir+ lines, // comments.
 Without pyslang the check prints 'SKIPPED' and exits 0, so a tree without it still lints; the regression points count the line.

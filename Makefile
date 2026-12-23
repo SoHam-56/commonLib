@@ -1,11 +1,15 @@
 SHELL := /bin/bash
-# ArithmeticLibrary's one Makefile: every unit's benches as make <unit>-<target> (make help lists the units), and make regression's points and table.
+# commonLib's one Makefile: every unit's benches as make <unit>-<target> (make help lists the units), and make regression's points and table.
 ROOT    := $(CURDIR)
-SRC     = $(ROOT)/src
-TBU     = $(ROOT)/testbenches/units
-TBT     = $(ROOT)/testbenches/top
+SRC     = $(ROOT)/Arithmetic/src
+TBU     = $(ROOT)/Arithmetic/testbenches/units
+TBT     = $(ROOT)/Arithmetic/testbenches/top
+MEM     = $(ROOT)/Memory/src
+TBM     = $(ROOT)/Memory/testbenches
+CRD     = $(ROOT)/Credit/src
+TBC     = $(ROOT)/Credit/testbenches
 SCRIPTS = $(ROOT)/scripts
-MODELS  = $(ROOT)/models
+MODELS  = $(ROOT)/Arithmetic/models
 PYTHON  ?= python3
 PLUSARGS ?=
 include $(ROOT)/scripts/fmt.mk
@@ -31,12 +35,12 @@ SF_LIB  = $(SF)/build/Linux-x86_64-GCC/softfloat.a
 UNIT_MAKE = $(MAKE)  # a recipe line naming $(MAKE) would run under make -n
 VFLAGS  = --binary --timing --assert --sv
 VWNO    = --Wno-WIDTHTRUNC --Wno-WIDTHEXPAND --Wno-WIDTHCONCAT --Wno-INITIALDLY -j $(shell nproc) --build-jobs 0 $(EXTRA_FLAGS)
-PKG     = $(SRC)/fmt/sienna_fmt_pkg.sv
+PKG     = $(SRC)/fmt/fmt_pkg.sv
 
 default: help
 
 help:
-	@echo "=== ArithmeticLibrary ==="
+	@echo "=== commonLib ==="
 	@echo "  FMT=fp32|bf16|int8 picks the number format (default fp32); OP=mul|add|cmp|relu narrows make verilator to one operation."
 	@echo ""
 	@echo "  make regression               - every unit's checks against the true function, one table"
@@ -59,7 +63,7 @@ vcs:
 
 lint:
 	@$(MAKE) --no-print-directory fmt-lint_tops
-	@for f in FP32 BF16 INT8; do $(PYTHON) $(SCRIPTS)/declared_first.py --label "aril $$f" -D FMT_$$f -D SYNTHESIS $(FM_INC) $(FM_SRC) || exit 1; done
+	@for f in FP32 BF16 INT8; do $(PYTHON) $(SCRIPTS)/declared_first.py --label "library $$f" -D FMT_$$f -D SYNTHESIS $(FM_INC) $(FM_SRC) || exit 1; done
 
 # One point: runs in a private copy of the tree, writes $(REG_DIR)/<point>.log and .json.
 regression/%:
@@ -96,14 +100,14 @@ CM_FLAGS = $(VFLAGS) -I$(TBU) $(VWNO)
 CM_V     = $(call unit_dir,common)
 CM_SRC   = $(or $(UNIT_SRC),$(PKG))  # common-pkg_mutant points it at a faulted copy
 
-# the define map under each define (pkg_fp32 also with no define, which must be fp32): TB_sienna_fmt_map against the spec's table
+# the define map under each define (pkg_fp32 also with no define, which must be fp32): TB_fmt_map against the spec's table
 define map_run
-	verilator $(CM_FLAGS) $(2) --top-module TB_sienna_fmt_map --Mdir $(or $(BENCH_DIR),$(ROOT)/Verilator/common/map_$(1)) $(CM_SRC) \
-	  $(TBU)/TB_sienna_fmt_map.sv -o sim
+	verilator $(CM_FLAGS) $(2) --top-module TB_fmt_map --Mdir $(or $(BENCH_DIR),$(ROOT)/Verilator/common/map_$(1)) $(CM_SRC) \
+	  $(TBU)/TB_fmt_map.sv -o sim
 	$(or $(BENCH_DIR),$(ROOT)/Verilator/common/map_$(1))/sim
 endef
 define map_run_vcs
-	$(call vcs_build,TB_sienna_fmt_map,$(or $(BENCH_DIR),$(CM_V)/map_$(1)),$(CM_SRC) $(TBU)/TB_sienna_fmt_map.sv,$(2) +incdir+$(TBU))
+	$(call vcs_build,TB_fmt_map,$(or $(BENCH_DIR),$(CM_V)/map_$(1)),$(CM_SRC) $(TBU)/TB_fmt_map.sv,$(2) +incdir+$(TBU))
 	$(or $(BENCH_DIR),$(CM_V)/map_$(1))/sim $(VCS_RUN)
 endef
 MAP_RUN = map_run$(if $(filter vcs,$(SIM)),_vcs)
@@ -115,7 +119,7 @@ common-pkg_bf16:
 common-pkg_int8:
 	$(call $(MAP_RUN),int8,+define+FMT_INT8)
 
-# the planted fault of testbenches/units/pkg_mutant.sed (int8 RESULT_DATA_WIDTH 16) against TB_sienna_fmt_map: passes only when the bench fails
+# the planted fault of Arithmetic/testbenches/units/pkg_mutant.sed (int8 RESULT_DATA_WIDTH 16) against TB_fmt_map: passes only when the bench fails
 common-pkg_mutant:
 	@bash $(SCRIPTS)/unit_mutant.sh int8_result_width_16 $(PKG) $(TBU)/pkg_mutant.sed $(UNIT_MAKE) -s --no-print-directory common-pkg_int8 SIM=$(SIM)
 
@@ -146,7 +150,7 @@ common-truth:
 	python3 $(MODELS)/test_truth.py
 
 # Credit link: lint, then TB_credit_link built per (STAGES, MODE): modes 0 (STAGES 0, 1, 3) and 5 fire no assertion, modes 1-4 fire the named ones, 6-8 the named $fatal.
-CREDIT_SRC  = $(SRC)/credit/credit_link_if.sv $(SRC)/credit/credit_counter.sv $(SRC)/credit/credit_reg.sv $(SRC)/credit/credit_link_checker.sv
+CREDIT_SRC  = $(CRD)/credit_link_if.sv $(CRD)/credit_counter.sv $(CRD)/credit_reg.sv $(CRD)/credit_link_checker.sv
 CREDIT_CFGS = 0_0 1_0 3_0 0_1 0_2 0_3 0_4 0_5
 CREDIT_RUNS = $(addprefix common-credit_run_,$(CREDIT_CFGS))
 CREDIT_FATALS = $(addprefix common-credit_fatal_,6 7 8)
@@ -175,7 +179,7 @@ endif
 # 'started at .. failed at'), and the line that names assertion $$a; [f] keeps make's echo from matching
 CREDIT_FIRES = Assertion [f]ailed|^(Error|Fatal): "|: started at .* [f]ailed at
 CREDIT_NAMED = Assertion [f]ailed.*\.$$a:|\.$$a: (at time|started at)
-CREDIT_BUILD = $(if $(filter vcs,$(SIM)),$(call vcs_build,TB_credit_link,$$d,$(CREDIT_SRC) $(TBU)/TB_credit_link.sv,$(1)),verilator $(CM_FLAGS) --top-module TB_credit_link $(2) --Mdir $$d $(CREDIT_SRC) $(TBU)/TB_credit_link.sv -o sim)
+CREDIT_BUILD = $(if $(filter vcs,$(SIM)),$(call vcs_build,TB_credit_link,$$d,$(CREDIT_SRC) $(TBC)/TB_credit_link.sv,$(1)),verilator $(CM_FLAGS) --top-module TB_credit_link $(2) --Mdir $$d $(CREDIT_SRC) $(TBC)/TB_credit_link.sv -o sim)
 
 $(CREDIT_RUNS): common-credit_run_%:
 	@s=$(word 1,$(subst _, ,$*)); m=$(word 2,$(subst _, ,$*)); d=$(CM_V)/credit_s$${s}_m$${m}; rm -rf $$d; mkdir -p $(CM_V); \
@@ -196,24 +200,62 @@ $(CREDIT_RUNS): common-credit_run_%:
 	    || { echo "credit FAIL: STAGES=$$s MODE=$$m: $$res PASSED lines, fired:$$msg"; tail -20 $$d.run.log; exit 1; }; \
 	fi
 
-# Memory array: lint of both read kinds, TB_mem_array modes 0-2 against its model, mode 3's $fatal (a mask that does not divide the row).
-MEM_SRC  = $(SRC)/mem/mem_array.sv
+# FIFOs (Memory/src/fifo): lint, then TB_fifo at three shapes (DEPTH a power of two; the credit FIFO also at DEPTH - 1): random writes and pops
+# against a queue, every word, count and read latency checked; FAULT 1 puts into a full credit FIFO, where a_fifo_room must fire.
+FIFO_SRC  = $(CREDIT_SRC) $(MEM)/fifo/fifo_1w1r_fwft_credit.sv $(MEM)/fifo/fifo_1w1r_rdlat2_peek.sv
+FIFO_RUNS = $(addprefix common-fifo_run_,8_4 32_16 33_64)
+FIFO_BUILD = $(if $(filter vcs,$(SIM)),$(call vcs_build,TB_fifo,$$d,$(FIFO_SRC) $(TBM)/TB_fifo.sv,$(1)),verilator $(CM_FLAGS) --top-module TB_fifo $(2) --Mdir $$d $(FIFO_SRC) $(TBM)/TB_fifo.sv -o sim)
+
+common-fifo_lint:
+ifeq ($(SIM),vcs)
+	@echo "fifo lint: not applicable to VCS (verilator --lint-only -Wall; VCS's +lint=all is the lint points' job)"
+else
+	@w=0; e=0; for top in fifo_1w1r_fwft_credit fifo_1w1r_rdlat2_peek; do \
+	  verilator --lint-only -Wall -Wno-PINCONNECTEMPTY -Wno-WIDTHEXPAND -DSYNTHESIS --top-module $$top $(FIFO_SRC) > $(ROOT)/Verilator/common/fifo_lint_$$top.log 2>&1; \
+	  w=$$((w + $$(command grep -c '^%Warning' $(ROOT)/Verilator/common/fifo_lint_$$top.log))); \
+	  e=$$((e + $$(command grep -c '^%Error' $(ROOT)/Verilator/common/fifo_lint_$$top.log))); \
+	done; \
+	echo "fifo lint: $$w warnings, $$e errors"; \
+	[ $$w -eq 0 ] && [ $$e -eq 0 ] || { cat $(ROOT)/Verilator/common/fifo_lint_*.log; exit 1; }
+endif
+
+$(FIFO_RUNS): common-fifo_run_%:
+	@w=$(word 1,$(subst _, ,$*)); n=$(word 2,$(subst _, ,$*)); d=$(CM_V)/fifo_$*; rm -rf $$d; mkdir -p $(CM_V); \
+	$(call FIFO_BUILD,-pvalue+TB_fifo.WIDTH=$$w -pvalue+TB_fifo.DEPTH=$$n,-GWIDTH=$$w -GDEPTH=$$n) > $$d.build.log 2>&1 \
+	  || { echo "fifo FAIL: $*: BUILD FAILED"; tail -20 $$d.build.log; exit 1; }; \
+	$$d/sim $(if $(filter vcs,$(SIM)),$(VCS_RUN)) > $$d.run.log 2>&1; \
+	[ $$(command grep -c "^RESULT: PASSED" $$d.run.log) -eq 1 ] && [ $$(command grep -cE '$(CREDIT_FIRES)' $$d.run.log) -eq 0 ] \
+	  && command grep '^FIFO ' $$d.run.log | sed 's/^/fifo run: /' || { echo "fifo FAIL: $*"; tail -20 $$d.run.log; exit 1; }
+
+common-fifo_fault:
+	@d=$(CM_V)/fifo_fault; rm -rf $$d; mkdir -p $(CM_V); a=a_fifo_room; \
+	$(call FIFO_BUILD,-pvalue+TB_fifo.FAULT=1,-GFAULT=1) > $$d.build.log 2>&1 || { echo "fifo FAIL: FAULT 1: BUILD FAILED"; tail -20 $$d.build.log; exit 1; }; \
+	$$d/sim $(if $(filter vcs,$(SIM)),$(VCS_RUN)) > $$d.run.log 2>&1; \
+	command grep -qE "$(CREDIT_NAMED)" $$d.run.log && echo "fifo fault: $$a fired" || { echo "fifo FAIL: FAULT 1 did not fire $$a"; tail -20 $$d.run.log; exit 1; }
+
+.PHONY: common-fifo common-fifo_lint $(FIFO_RUNS) common-fifo_fault
+
+# Memory array: lint of both read kinds, TB_ram_mwnr modes 0-2 against its model, mode 3's $fatal (a mask that does not divide the row).
+MEM_SRC  = $(MEM)/ram/ram_mwnr.sv $(MEM)/ram/ram_1rw_sync.sv $(MEM)/ram/ram_1w1r_sync.sv
 MEM_RUNS = $(addprefix common-mem_run_,0 1 2)
-MEM_BUILD = $(if $(filter vcs,$(SIM)),$(call vcs_build,TB_mem_array,$$d,$(MEM_SRC) $(TBU)/TB_mem_array.sv,$(1)),verilator $(CM_FLAGS) --top-module TB_mem_array $(2) --Mdir $$d $(MEM_SRC) $(TBU)/TB_mem_array.sv -o sim)
+MEM_BUILD = $(if $(filter vcs,$(SIM)),$(call vcs_build,TB_ram_mwnr,$$d,$(MEM_SRC) $(TBM)/TB_ram_mwnr.sv,$(1)),verilator $(CM_FLAGS) --top-module TB_ram_mwnr $(2) --Mdir $$d $(MEM_SRC) $(TBM)/TB_ram_mwnr.sv -o sim)
+
+common-fifo: common-fifo_lint $(FIFO_RUNS) common-fifo_fault
+	@echo "fifo OK: $(words $(FIFO_RUNS)) of $(words $(FIFO_RUNS)) runs passed"
 
 common-mem: common-mem_lint $(MEM_RUNS) common-mem_fatal common-mem_banked
 	@echo "mem OK: 5 of 5 checks passed"
 
-# The banked mappings (IMPL SP / DP, mem_bank_sp / mem_bank_dp) against the flop array: TB_mem_banked with 16-row banks (the
+# The banked mappings (IMPL SP / DP, ram_1rw_sync / ram_1w1r_sync) against the flop array: TB_ram_mwnr_banked with 16-row banks (the
 # distributed-RAM branch) and 256-row banks (the other), then FAULT 1, where a_bank_ports must fire.
-MB_BUILD = $(if $(filter vcs,$(SIM)),$(call vcs_build,TB_mem_banked,$$d,$(MEM_SRC) $(TBU)/TB_mem_banked.sv,$(1)),verilator $(CM_FLAGS) --top-module TB_mem_banked $(2) --Mdir $$d $(MEM_SRC) $(TBU)/TB_mem_banked.sv -o sim)
+MB_BUILD = $(if $(filter vcs,$(SIM)),$(call vcs_build,TB_ram_mwnr_banked,$$d,$(MEM_SRC) $(TBM)/TB_ram_mwnr_banked.sv,$(1)),verilator $(CM_FLAGS) --top-module TB_ram_mwnr_banked $(2) --Mdir $$d $(MEM_SRC) $(TBM)/TB_ram_mwnr_banked.sv -o sim)
 common-mem_banked:
 	@for c in "64 4 0" "512 2 0" "64 4 1"; do set -- $$c; d=$(CM_V)/mem_banked_$$1_$$3; rm -rf $$d; mkdir -p $(CM_V); \
-	  $(call MB_BUILD,-pvalue+TB_mem_banked.DEPTH=$$1 -pvalue+TB_mem_banked.BANKS=$$2 -pvalue+TB_mem_banked.FAULT=$$3,-GDEPTH=$$1 -GBANKS=$$2 -GFAULT=$$3 -GCYCLES=20000) > $$d.build.log 2>&1 \
+	  $(call MB_BUILD,-pvalue+TB_ram_mwnr_banked.DEPTH=$$1 -pvalue+TB_ram_mwnr_banked.BANKS=$$2 -pvalue+TB_ram_mwnr_banked.FAULT=$$3,-GDEPTH=$$1 -GBANKS=$$2 -GFAULT=$$3 -GCYCLES=20000) > $$d.build.log 2>&1 \
 	    || { echo "mem banked FAIL: DEPTH=$$1 FAULT=$$3: BUILD FAILED"; tail -20 $$d.build.log; exit 1; }; \
 	  $$d/sim $(if $(filter vcs,$(SIM)),$(VCS_RUN)) > $$d.run.log 2>&1; \
 	  if [ $$3 = 0 ]; then \
-	    [ $$(command grep -c "^RESULT: PASSED" $$d.run.log) -eq 1 ] && echo "mem banked: $$(command grep -m1 '^TB_mem_banked' $$d.run.log)" \
+	    [ $$(command grep -c "^RESULT: PASSED" $$d.run.log) -eq 1 ] && echo "mem banked: $$(command grep -m1 '^TB_ram_mwnr_banked' $$d.run.log)" \
 	      || { echo "mem banked FAIL: DEPTH=$$1"; tail -20 $$d.run.log; exit 1; }; \
 	  else \
 	    command grep -q "a_bank_ports" $$d.run.log && echo "mem banked fault: a_bank_ports fired" \
@@ -226,7 +268,7 @@ ifeq ($(SIM),vcs)
 	@echo "mem lint: not applicable to VCS (verilator --lint-only -Wall; VCS's +lint=all is the lint points' job)"
 else
 	@w=0; e=0; for cfg in "" "-GSYNC_READ=0 -GNW=3 -GNR=4 -GMASK_W=8"; do \
-	  verilator --lint-only -Wall -DSYNTHESIS --top-module mem_array $$cfg $(MEM_SRC) > $(ROOT)/Verilator/common/mem_lint.log 2>&1; \
+	  verilator --lint-only -Wall -DSYNTHESIS --top-module ram_mwnr $$cfg $(MEM_SRC) > $(ROOT)/Verilator/common/mem_lint.log 2>&1; \
 	  w=$$((w + $$(command grep -c '^%Warning' $(ROOT)/Verilator/common/mem_lint.log))); \
 	  e=$$((e + $$(command grep -c '^%Error' $(ROOT)/Verilator/common/mem_lint.log))); \
 	done; \
@@ -236,15 +278,15 @@ endif
 
 $(MEM_RUNS): common-mem_run_%:
 	@m=$*; d=$(CM_V)/mem_m$$m; rm -rf $$d; mkdir -p $(CM_V); \
-	$(call MEM_BUILD,-pvalue+TB_mem_array.MODE=$$m,-GMODE=$$m) > $$d.build.log 2>&1 \
+	$(call MEM_BUILD,-pvalue+TB_ram_mwnr.MODE=$$m,-GMODE=$$m) > $$d.build.log 2>&1 \
 	  || { echo "mem FAIL: MODE=$$m: BUILD FAILED"; tail -20 $$d.build.log; exit 1; }; \
 	$$d/sim $(if $(filter vcs,$(SIM)),$(VCS_RUN)) > $$d.run.log 2>&1; \
-	line=$$(command grep -m1 "^MEM_ARRAY MODE=$$m:" $$d.run.log); \
+	line=$$(command grep -m1 "^RAM_MWNR MODE=$$m:" $$d.run.log); \
 	[ $$(command grep -c "^RESULT: PASSED" $$d.run.log) -eq 1 ] && echo "mem run: $$line" || { echo "mem FAIL: MODE=$$m: $$line"; tail -20 $$d.run.log; exit 1; }
 
 common-mem_fatal:
-	@d=$(CM_V)/mem_fatal; rm -rf $$d; mkdir -p $(CM_V); want="mem_array: MASK_W 7 must divide WIDTH 32"; \
-	if $(call MEM_BUILD,-pvalue+TB_mem_array.MODE=3,-GMODE=3) > $$d.build.log 2>&1; then \
+	@d=$(CM_V)/mem_fatal; rm -rf $$d; mkdir -p $(CM_V); want="ram_mwnr: MASK_W 7 must divide WIDTH 32"; \
+	if $(call MEM_BUILD,-pvalue+TB_ram_mwnr.MODE=3,-GMODE=3) > $$d.build.log 2>&1; then \
 	  $$d/sim $(if $(filter vcs,$(SIM)),$(VCS_RUN)) > $$d.run.log 2>&1; log=$$d.run.log; else log=$$d.build.log; fi; \
 	line=$$(command grep -m1 -F "$$want" $$log); \
 	[ -n "$$line" ] && echo "mem fatal: fired: $$line" || { echo "mem FAIL: MODE=3: no '$$want'"; tail -20 $$log; exit 1; }
@@ -310,7 +352,7 @@ $(CREDIT_FATALS): common-credit_fatal_%:
 
 # ─────────────────────────────────────────────────────────────────────────────
 # The per-format units' direct reference benches: <unit>-verilator (its bench against its C reference through DPI), <unit>-vcs (the same bench
-# on VCS, the DPI reference compiled in), <unit>-mutant (testbenches/units/<unit>_mutant.sed, a planted fault its bench must fail), <unit>-lint
+# on VCS, the DPI reference compiled in), <unit>-mutant (Arithmetic/testbenches/units/<unit>_mutant.sed, a planted fault its bench must fail), <unit>-lint
 # (-Wall, must be clean: 0 warnings, 0 errors). make fmt-equiv proved the bf16 units' words and done cycles equal to the generic units (8, 7)
 # before those left the library (acefcbc), and checks the integer units against intMultiplier and intAdder.
 #   bf16Multiplier: SoftFloat, 2 ulp, flags; bf16Adder: SoftFloat, 3 ulp, flags; bf16WideMultiplier: SoftFloat's exact fp32 product, bit for bit,
@@ -464,7 +506,7 @@ endif
 	command grep -q "^RESULT: PASSED" $(NB_BENCH)/run.log
 	python3 $(MODELS)/check_fpu.py $(NB_BENCH)/narrow_bf16.txt --unit narrow --format bf16
 
-# the planted fault of testbenches/units/fp32ToBf16_mutant.sed against this bench: passes only when the bench fails
+# the planted fault of Arithmetic/testbenches/units/fp32ToBf16_mutant.sed against this bench: passes only when the bench fails
 fp32ToBf16-mutant:
 	@bash $(SCRIPTS)/unit_mutant.sh ties_round_down $(SRC)/converters/fp32ToBf16.sv $(TBU)/fp32ToBf16_mutant.sed $(UNIT_MAKE) -s --no-print-directory fp32ToBf16-check SIM=$(SIM)
 
@@ -523,7 +565,7 @@ $(eval $(call quant_bench,int8QuantizedAdder,gen_quantized_adder_vectors.py,chec
 # --lint-only of the bench), -check-files, -wave (dump.vcd), -help, -clean. 1 unit, 2 title, 3 the bench's top, 4 sources, 5 the C reference,
 # 6 flags after --sv, 7 flags at the end, 8 SoftFloat: 1 linked, 2 linked and checked by -check-files, empty not used, 9 the sources' src/ folder
 # ─────────────────────────────────────────────────────────────────────────────
-SIM_THREADS ?= 1  # one, since a unit bench is small (8 threads measured 4.3x slower than 1 on GPNAE; several at once also spin)
+SIM_THREADS ?= 1  # one, since a unit bench is small (8 threads measured 4.3x slower than 1 on a larger bench; several at once also spin)
 WAVE = surfer
 SF_VFLAGS = -CFLAGS "-I$(SF_INC)" -LDFLAGS "$(SF_LIB)"
 define fp32_bench
@@ -632,7 +674,7 @@ FM_UNITS = $(SRC)/multipliers/R4Booth.sv $(SRC)/multipliers/karatsubaUnsigned.sv
         $(SRC)/multipliers/int8Multiplier.sv $(SRC)/adders/int32Adder.sv \
         $(SRC)/multipliers/intMulPipe.sv $(SRC)/quantized/int8Requantizer.sv $(SRC)/quantized/int8QuantizedAdder.sv
 FM_GENERIC = $(SRC)/multipliers/intMultiplier.sv $(SRC)/adders/intAdder.sv
-FM_EQ_ONLY = $(SRC)/multipliers/int16Multiplier.sv $(SRC)/multipliers/int24Multiplier.sv  # GPNAE's units, proven here
+FM_EQ_ONLY = $(SRC)/multipliers/int16Multiplier.sv $(SRC)/multipliers/int24Multiplier.sv  # no format wrapper uses them, proven here
 FM_WRAPPERS = $(SRC)/fmt/fmt_mul.sv $(SRC)/fmt/fmt_add.sv
 FM_TOPS     = $(TBT)/fmt_tops.sv  # test tops: fmt_greater_than, fmt_relu, fp32ToBf16, int8Requantizer, int8QuantizedAdder under the port names the benches drive
 FM_INC     = -I$(SRC)/fmt
@@ -643,7 +685,7 @@ FM_SWEEP_FLAGS0 = --cc --exe --build --sv --Wno-WIDTHTRUNC --Wno-WIDTHEXPAND --W
           -j $(shell nproc) --build-jobs 0 $(EXTRA_FLAGS)
 FM_SWEEP_FLAGS = $(FM_SWEEP_FLAGS0) $(FM_INC)
 FM_SRC     = $(PKG) $(FM_UNITS) $(FM_WRAPPERS) $(FM_TOPS)
-# a point's lint: lint_gate.py fails on any warning in new code, and on any warning in an existing file beyond testbenches/top/lint_baseline.txt
+# a point's lint: lint_gate.py fails on any warning in new code, and on any warning in an existing file beyond Arithmetic/testbenches/top/lint_baseline.txt
 FM_TOP_mul = fmt_mul
 FM_TOP_add = fmt_add
 FM_TOP_cmp = fmt_fn_cmp
@@ -668,7 +710,7 @@ FM_POINT_NAMES = $(foreach p,$(FM_POINTS),$(word 1,$(subst |, ,$(p))))
 fmt-help:
 	@echo "  make fmt-<point>          - lint its top and run TB_fmt: $(FM_POINT_NAMES)"
 	@echo "  make fmt-points           - the TB_fmt point names, one per line (regression.py's self-test reads them)"
-	@echo "  make fmt-lint-baseline    - re-record each point's existing-file warnings in testbenches/top/lint_baseline.txt; refused when an"
+	@echo "  make fmt-lint-baseline    - re-record each point's existing-file warnings in Arithmetic/testbenches/top/lint_baseline.txt; refused when an"
 	@echo "                            existing file changed since the last record (FORCE=1 re-records anyway)"
 	@echo "  make fmt-all_<fmt>        - every point of one format"
 	@echo "  make fmt-truefn | fmt-fmt_pkg | fmt-check_fmt | fmt-controls | fmt-mutants | fmt-lint_tops"
@@ -736,13 +778,13 @@ fmt-truefn:
 fmt-fmt_pkg:
 	$(PYTHON) $(MODELS)/fmt_pkg.py --selftest
 
-ARIL_ALLOW = ^src/(fmt|adders|multipliers|converters|dividers|quantized)/.*$$
+LIB_ALLOW = ^Arithmetic/src/(fmt|adders|multipliers|converters|dividers|quantized)/.*$$
 # the tree passes; a planted EXP_W in a credit module (C4) fails
 fmt-check_fmt:
-	@bash $(SCRIPTS)/check_fmt.sh $(ROOT) '$(ARIL_ALLOW)' && echo "check_fmt OK: the tree passes" || { echo "check_fmt FAIL: the tree"; exit 1; }
-	@t=$(FM_V)/check_fmt_c4; rm -rf $$t; mkdir -p $$t/src/fmt $$t/src/credit; cp $(PKG) $$t/src/fmt/; cp $(SRC)/credit/*.sv $$t/src/credit/; \
-	sed -i 's/^endmodule/  localparam int EXP_W = 8;\nendmodule/' $$t/src/credit/credit_reg.sv; \
-	if bash $(SCRIPTS)/check_fmt.sh $$t '$(ARIL_ALLOW)'; then echo "check_fmt FAIL: C4 planted EXP_W passed"; exit 1; else echo "check_fmt OK: C4 planted EXP_W in credit_reg.sv fails"; fi
+	@bash $(SCRIPTS)/check_fmt.sh $(ROOT) '$(LIB_ALLOW)' && echo "check_fmt OK: the tree passes" || { echo "check_fmt FAIL: the tree"; exit 1; }
+	@t=$(FM_V)/check_fmt_c4; rm -rf $$t; mkdir -p $$t/Arithmetic/src/fmt $$t/Credit/src; cp $(PKG) $$t/Arithmetic/src/fmt/; cp $(CRD)/*.sv $$t/Credit/src/; \
+	sed -i 's/^endmodule/  localparam int EXP_W = 8;\nendmodule/' $$t/Credit/src/credit_reg.sv; \
+	if bash $(SCRIPTS)/check_fmt.sh $$t '$(LIB_ALLOW)'; then echo "check_fmt FAIL: C4 planted EXP_W passed"; exit 1; else echo "check_fmt OK: C4 planted EXP_W in credit_reg.sv fails"; fi
 
 # ── controls: FMT outside the list, two defines (the preprocessor stops), the elaboration check behind it, widths a wrapper refuses ──
 # a width each wrapper refuses: format, top, parameter, the start of its message
@@ -758,10 +800,10 @@ fmt-controls:
 	@for pair in INT8_BF16 INT8_FP32 BF16_FP32; do a=$${pair%_*}; b=$${pair#*_}; \
 	  if verilator --lint-only +define+FMT_$$a +define+FMT_$$b $(FM_INC) --top-module fmt_mul $(FM_SRC) > $(FM_V)/c5_$$pair.log 2>&1; then \
 	    echo "controls FAIL: FMT_$$a with FMT_$$b built"; exit 1; fi; \
-	  command grep -q "SIENNA_FMT_ERROR_FMT_$${a}_AND_FMT_$${b}_BOTH_DEFINED" $(FM_V)/c5_$$pair.log \
+	  command grep -q "FMT_ERROR_FMT_$${a}_AND_FMT_$${b}_BOTH_DEFINED" $(FM_V)/c5_$$pair.log \
 	    && echo "controls OK: FMT_$$a with FMT_$$b stops the preprocessor" || { echo "controls FAIL: FMT_$$a with FMT_$$b message"; cat $(FM_V)/c5_$$pair.log; exit 1; }; \
 	done
-	@if verilator --lint-only +define+FMT_INT8 +define+FMT_BF16 +define+SIENNA_FMT_ERROR_FMT_INT8_AND_FMT_BF16_BOTH_DEFINED= $(FM_INC) \
+	@if verilator --lint-only +define+FMT_INT8 +define+FMT_BF16 +define+FMT_ERROR_FMT_INT8_AND_FMT_BF16_BOTH_DEFINED= $(FM_INC) \
 	  --top-module fmt_mul $(FM_SRC) > $(FM_V)/c5_elab.log 2>&1; then echo "controls FAIL: two defines elaborated"; exit 1; fi; \
 	command grep -q "fmt_mul: 2 precision defines" $(FM_V)/c5_elab.log && echo "controls OK: the elaboration check repeats it" \
 	  || { echo "controls FAIL: elaboration message"; cat $(FM_V)/c5_elab.log; exit 1; }
@@ -784,10 +826,10 @@ fmt-controls:
 	  g = lambda k: int(re.search(' ' + k + ' ([0-9]+)', l).group(1)); print(sweep.gate_verdict(0, g('miss'), 0, 1, g('n'), g('ungated'), g('floor_only')))"); \
 	case "$$v" in "FAIL (every gated row is decided by the floor)") echo "controls OK: a misdecoded sweep fails: $$v ($$(command grep -m1 -o 'n [0-9]* miss [0-9]*' $$d.log), $$(command grep -m1 -o 'floor_only [0-9]*' $$d.log))";; \
 	  *) echo "controls FAIL: a misdecoded sweep (bf16 words judged as fp32) does not fail for its floor-decided rows: $$v"; exit 1;; esac
-	@d=$(FM_V)/c5_lint; rm -rf $$d; mkdir -p $$d/src/adders $$d/src/fmt; \
-	sed 's/^endmodule/  logic c5_planted_signal;\nendmodule/' $(SRC)/adders/fp32Adder.sv > $$d/src/adders/fp32Adder.sv; \
-	sed 's/^endmodule/  logic c5_planted_signal;\nendmodule/' $(SRC)/fmt/fmt_add.sv > $$d/src/fmt/fmt_add.sv; \
-	for c in existing:$$d/src/adders/fp32Adder.sv:$(SRC)/fmt/fmt_add.sv new:$(SRC)/adders/fp32Adder.sv:$$d/src/fmt/fmt_add.sv; do \
+	@d=$(FM_V)/c5_lint; rm -rf $$d; mkdir -p $$d/Arithmetic/src/adders $$d/Arithmetic/src/fmt; \
+	sed 's/^endmodule/  logic c5_planted_signal;\nendmodule/' $(SRC)/adders/fp32Adder.sv > $$d/Arithmetic/src/adders/fp32Adder.sv; \
+	sed 's/^endmodule/  logic c5_planted_signal;\nendmodule/' $(SRC)/fmt/fmt_add.sv > $$d/Arithmetic/src/fmt/fmt_add.sv; \
+	for c in existing:$$d/Arithmetic/src/adders/fp32Adder.sv:$(SRC)/fmt/fmt_add.sv new:$(SRC)/adders/fp32Adder.sv:$$d/Arithmetic/src/fmt/fmt_add.sv; do \
 	  IFS=: read -r what unit wrap <<< "$$c"; \
 	  verilator --lint-only -Wall -Wno-fatal -DSYNTHESIS +define+FMT_FP32 $(FM_INC) --top-module fmt_add $(PKG) $(SRC)/adders/LZC.sv $$unit $$wrap \
 	    > $$d/$$what.log 2>&1; \
@@ -799,11 +841,11 @@ fmt-controls:
 	if $(PYTHON) $(SCRIPTS)/lint_gate.py $$d/unplaced.log add_fp32 fmt_add > $$d/unplaced.gate 2>&1; then \
 	  echo "controls FAIL: a %Warning line with no location passed the lint gate"; exit 1; fi; \
 	echo "controls OK: a %Warning line with no location fails the lint gate"
-	@t=$(FM_V)/c6_tree; rm -rf $$t; mkdir -p $$t/src/adders; cp $(TBT)/lint_baseline.txt $(FM_V)/c6_baseline.txt; \
-	sed 's/^endmodule/endmodule  \/\/ c6: an edit since the baseline was recorded/' $(SRC)/adders/fp32Adder.sv > $$t/src/adders/fp32Adder.sv; \
+	@t=$(FM_V)/c6_tree; rm -rf $$t; mkdir -p $$t/Arithmetic/src/adders; cp $(TBT)/lint_baseline.txt $(FM_V)/c6_baseline.txt; \
+	sed 's/^endmodule/endmodule  \/\/ c6: an edit since the baseline was recorded/' $(SRC)/adders/fp32Adder.sv > $$t/Arithmetic/src/adders/fp32Adder.sv; \
 	if $(C6_MAKE) -s --no-print-directory fmt-lint-baseline LB_POINTS=add_fp32 LINT_BASELINE=$(FM_V)/c6_baseline.txt LINT_GATE_ARGS="--root $$t" \
 	    > $(FM_V)/c6_rerecord.log 2>&1; then echo "controls FAIL: make lint-baseline re-recorded over an existing file changed since the baseline"; exit 1; fi; \
-	command grep -q "refusing to re-record: existing files changed since the baseline: src/adders/fp32Adder.sv" $(FM_V)/c6_rerecord.log \
+	command grep -q "refusing to re-record: existing files changed since the baseline: Arithmetic/src/adders/fp32Adder.sv" $(FM_V)/c6_rerecord.log \
 	  && echo "controls OK: make lint-baseline refuses to re-record over a changed existing file" \
 	  || { echo "controls FAIL: make lint-baseline did not refuse for the changed fp32Adder.sv"; tail -5 $(FM_V)/c6_rerecord.log; exit 1; }
 	$(call bad_width,fp32,fmt_mul,-GDATA_WIDTH=16,fmt_mul: fp32 multiplies DATA_WIDTH = 32)
@@ -813,16 +855,16 @@ fmt-controls:
 	$(call bad_width,bf16,fmt_add,-GDATA_WIDTH=8,fmt_add: a float build adds at)
 	$(call bad_width,int8,fmt_add,-GDATA_WIDTH=8,fmt_add: int8 adds at the accumulator width)
 
-# ── mutants (testbenches/top/mutants.list): y must fail TB_fmt (words or cycles) and the true-function sweep, n TB_fmt, s the sweep (params_random
+# ── mutants (Arithmetic/testbenches/top/mutants.list): y must fail TB_fmt (words or cycles) and the true-function sweep, n TB_fmt, s the sweep (params_random
 # for the units with parameter sets; "mesh" in the sizes runs TB_fmt with ADD_MESH, TB_fmt only); a mutant's copies keep the old layout: src/ the
 # wrappers, pkg/ the package, tops/ fmt_tops.sv ──
 fmt-mutants:
 	@caught=0; total=0; while IFS='|' read -r name f kind file expr sizes sw; do case "$$name" in ''|'#'*) continue;; esac; total=$$((total + 1)); \
 	  d=$(FM_V)/mut_$$name; rm -rf $$d; mkdir -p $$d/src $$d/pkg $$d/tops; cp $(FM_WRAPPERS) $$d/src/; cp $(PKG) $$d/pkg/; cp $(FM_TOPS) $$d/tops/; \
-	  urel=""; case "$$file" in pkg) tgt=$$d/pkg/sienna_fmt_pkg.sv;; tops) tgt=$$d/tops/fmt_tops.sv;; \
+	  urel=""; case "$$file" in pkg) tgt=$$d/pkg/fmt_pkg.sv;; tops) tgt=$$d/tops/fmt_tops.sv;; \
 	    unit:*) urel=$${file#unit:}; mkdir -p $$d/unit; tgt=$$d/unit/$$(basename $$urel); cp $(ROOT)/$$urel $$tgt;; *) tgt=$$d/$$file;; esac; \
 	  cp $$tgt $$tgt.orig; sed -i "$$expr" $$tgt; if cmp -s $$tgt $$tgt.orig; then echo "mutant $$name FAIL: the sed changed nothing"; exit 1; fi; \
-	  src="$$d/pkg/sienna_fmt_pkg.sv $(FM_UNITS) $(FM_GENERIC) $(FM_EQ_ONLY) $$d/src/fmt_mul.sv $$d/src/fmt_add.sv $$d/tops/fmt_tops.sv"; F=$$(echo $$f | tr a-z A-Z); \
+	  src="$$d/pkg/fmt_pkg.sv $(FM_UNITS) $(FM_GENERIC) $(FM_EQ_ONLY) $$d/src/fmt_mul.sv $$d/src/fmt_add.sv $$d/tops/fmt_tops.sv"; F=$$(echo $$f | tr a-z A-Z); \
 	  if [ -n "$$urel" ]; then n=""; for w in $$src; do [ "$$w" = "$(ROOT)/$$urel" ] && w=$$tgt; n="$$n $$w"; done; src=$$n; fi; \
 	  mg=""; case " $$sizes " in *" mesh "*) mg="-GADD_MESH=1"; sizes=$$(echo $$sizes | sed 's/mesh//');; esac; \
 	  set -- $$sizes; tbg="$$mg"; swg=""; pw=""; \
