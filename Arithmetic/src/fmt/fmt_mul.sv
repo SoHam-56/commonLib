@@ -41,7 +41,10 @@ module fmt_mul #(
     assign product_o = EXT_DATA_WIDTH'(int8_product);  // sign-extended: int8_product is signed
   end
 `elsif FMT_BF16
-  if (DATA_WIDTH != 16 || (EXT_DATA_WIDTH != 16 && EXT_DATA_WIDTH != 32)) begin : G_BAD_DATA_WIDTH
+  if (DATA_WIDTH == 32 && EXT_DATA_WIDTH == 32) begin : G_FP32  // the lanes compute in fp32
+    fp32Multiplier #(.BOOTH_SUM_STAGES(2), .MID_SPLIT(1'b1)) MUL (.clk_i(clk_i), .rstn_i(rstn_i), .valid_i(valid_i), .A(a_i), .B(b_i), .result_o(product_o),
+        .done_o(done_o), .overflow_o(), .underflow_o(), .invalid_o());
+  end else if (DATA_WIDTH != 16 || (EXT_DATA_WIDTH != 16 && EXT_DATA_WIDTH != 32)) begin : G_BAD_DATA_WIDTH
     $fatal(1, "fmt_mul: bf16 multiplies DATA_WIDTH = 16 into EXT_DATA_WIDTH = 16 or 32, not %0d into %0d", DATA_WIDTH, EXT_DATA_WIDTH);
   end else if (EXT_DATA_WIDTH == 32) begin : G_WIDEN
     bf16WideMultiplier MUL (.clk_i(clk_i), .rstn_i(rstn_i), .valid_i(valid_i), .a_i(a_i), .b_i(b_i), .result_o(product_o),

@@ -129,7 +129,7 @@ make -j4 regression SIM=vcs
 
 **Recording the lint baseline** (once, on the first clean run): `make <unit>-lint SIM=vcs RECORD=1` for each unit with a lint row writes `vcs_lint_baseline.txt`; commit it, and from then on a new VCS lint warning fails its row.
 
-**Options:** `TRACE=1` writes waveforms (adds `-debug_access+all`); `XPROP=1` adds X-propagation (`-xprop=tmerge`); `RANDINIT=1 SEED=<n>` powers every register up random instead of X. Without them a VCS build is plain: no debug access, no waveform.
+**Options:** `TRACE=1` writes waveforms (adds `-debug_access+all`); `XPROP=1` adds X-propagation (`-xprop=tmerge`); `RANDINIT=1 SEED=<n>` powers every register up random instead of X (n from 2, default 2; 0 sets them all to 0, 1 all to 1). Without them a VCS build is plain: no debug access, no waveform.
 
 What maps to what:
 

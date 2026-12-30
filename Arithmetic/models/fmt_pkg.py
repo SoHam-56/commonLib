@@ -154,6 +154,8 @@ def kind_lat(fmt, kind, data_width=None, ext_data_width=None):
             ext_data_width = 2 * data_width if fmt == "int8" else data_width
         if fmt == "int8":
             return get(fmt, "MUL_LATENCY")  # fmt_mul is int8Multiplier at every width; the lane instantiates int16Multiplier itself
+        if fmt == "bf16" and (data_width, ext_data_width) == (16, 16):
+            return 4  # bf16Multiplier; the lanes multiply in fp32
         return get(fmt, "MUL_LATENCY") if (ext_data_width == acc and data_width != acc) else get(fmt, "LANE_MUL_LATENCY")
     if kind == "add":
         if data_width not in (None, acc):
@@ -188,10 +190,10 @@ def cflags(fmt, kind, data_width=None, ext_data_width=None):
 # ── selftest: the parser against the restructure spec's table, typed in here independently ──
 
 SPEC = {  # the format package and the define: fp32, bf16, int8
-    "DATA_WIDTH": (32, 16, 8), "ACC_DATA_WIDTH": (32, 32, 32), "RESULT_DATA_WIDTH": (32, 16, 32), "BIAS_DATA_WIDTH": (32, 16, 32), "ACTIVATION_DATA_WIDTH": (32, 16, 16),
-    "MUL_LATENCY": (11, 5, 4), "ADD_LATENCY": (8, 8, 1), "LANE_MUL_LATENCY": (10, 4, 3), "POST_MUL_LATENCY": (10, 4, 3), "LANE_ADD_LATENCY": (7, 7, 0),
-    "HORNER_STEP_LATENCY": (17, 11, 6), "HORNER_COEFFICIENT_LAG": (10, 4, 5), "REQUANT_LATENCY": (0, 0, 11), "QUANT_ADD_LATENCY": (0, 0, 11), "DROPOUT_SCALE_LATENCY": (1, 1, 0),
-    "LOWEST_VALUE": (0xFF800000, 0xFF80, 0x80), "ONE_VALUE": (0x3F800000, 0x3F80, 1), "HAS_FLOAT_TAIL": (0, 1, 0), "HAS_REQUANT_EPILOGUE": (0, 0, 1),
+    "DATA_WIDTH": (32, 16, 8), "ACC_DATA_WIDTH": (32, 32, 32), "RESULT_DATA_WIDTH": (32, 16, 32), "BIAS_DATA_WIDTH": (32, 16, 32), "ACTIVATION_DATA_WIDTH": (32, 32, 16),
+    "MUL_LATENCY": (11, 5, 4), "ADD_LATENCY": (8, 8, 1), "LANE_MUL_LATENCY": (10, 10, 3), "POST_MUL_LATENCY": (10, 10, 4), "LANE_ADD_LATENCY": (7, 7, 0),
+    "HORNER_STEP_LATENCY": (17, 17, 6), "HORNER_COEFFICIENT_LAG": (10, 10, 5), "REQUANT_LATENCY": (0, 0, 11), "QUANT_ADD_LATENCY": (0, 0, 11), "DROPOUT_SCALE_LATENCY": (1, 1, 0),
+    "LOWEST_VALUE": (0xFF800000, 0xFF80, 0x80), "ONE_VALUE": (0x3F800000, 0x3F80, 1), "HAS_FLOAT_TAIL": (0, 0, 0), "HAS_REQUANT_EPILOGUE": (0, 0, 1),
     "HAS_RESIDUAL_ADD": (0, 0, 1), "EXPONENT_WIDTH": (8, 8, 0), "MANTISSA_WIDTH": (23, 7, 7),
 }
 

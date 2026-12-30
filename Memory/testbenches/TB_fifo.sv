@@ -62,10 +62,10 @@ module TB_fifo;
     end
 
   // ── fifo_1w1r_rdlat2_peek ──
-  logic f_we, f_re;
+  logic f_we, f_re, f_valid;
   logic [WIDTH-1:0] f_di, f_do, f_nx;
   logic [AL:0] f_count;
-  fifo_1w1r_rdlat2_peek #(.DATA_WIDTH(WIDTH), .ADDR_LINES(AL)) RF (.clk_i(clk), .rstn_i(rstn), .wr_en_i(f_we), .rd_en_i(f_re), .data_i(f_di), .count_o(f_count),
+  fifo_1w1r_rdlat2_peek #(.DATA_WIDTH(WIDTH), .ADDR_LINES(AL)) RF (.clk_i(clk), .rstn_i(rstn), .wr_en_i(f_we), .rd_en_i(f_re), .data_i(f_di), .valid_o(f_valid), .count_o(f_count),
                                                                   .data_o(f_do), .next_o(f_nx));
   logic [WIDTH-1:0] fq[$];
   logic [WIDTH-1:0] h1, h2;  // the head one and two cycles ago
@@ -76,6 +76,7 @@ module TB_fifo;
     else begin
       automatic logic rd, wr;
       if (int'(f_count) != fq.size()) fail($sformatf("circular FIFO count %0d, queue %0d", f_count, fq.size()));
+      if (f_valid !== (fq.size() != 0)) fail($sformatf("circular FIFO valid_o %b, queue %0d", f_valid, fq.size()));
       if (v1 && f_nx !== h1) fail($sformatf("circular FIFO next_o %h, the head a cycle ago %h", f_nx, h1));
       if (v2 && f_do !== h2) fail($sformatf("circular FIFO data_o %h, the head two cycles ago %h", f_do, h2));
       h2 = h1; v2 = v1;

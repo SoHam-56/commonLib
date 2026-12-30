@@ -19,10 +19,10 @@ $(error SIM=$(SIM): not one of $(SIMS))
 endif
 SIM_MK_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 VCS      ?= vcs
-# VCS opt-ins: XPROP=1 X-propagation (-xprop=tmerge); RANDINIT=1 random register power-up, seed SEED (Verilator's --x-initial unique, +verilator+rand+reset+2).
+# VCS opt-ins: XPROP=1 X-propagation (-xprop=tmerge); RANDINIT=1 random register power-up, seed SEED (2 or more; to VCS, 0 sets every register to 0 and 1 to 1) (Verilator's --x-initial unique, +verilator+rand+reset+2).
 XPROP    ?= 0
 RANDINIT ?= 0
-SEED     ?= 1
+SEED     ?= 2
 # A plain VCS build: 4-state, SystemVerilog, every core; TRACE=1 (or vcd, fst) adds debug access and ENABLE_TRACE, nothing else does.
 VCS_OPTS  = -full64 -sverilog -timescale=1ns/1ps -j$(shell nproc) \
             $(if $(filter 1 vcd fst,$(TRACE)),-debug_access+all +define+ENABLE_TRACE) $(if $(filter 1,$(XPROP)),-xprop=tmerge) \

@@ -108,9 +108,9 @@ module TB_bf16Multiplier #(
       errs++;
       $display("[FAIL] %0d results never came out", q.size());
     end
-    if (lat != fmt_pkg::LANE_MUL_LATENCY) begin
+    if (lat != fmt_pkg::mul_latency(16, 16)) begin
       errs++;
-      $display("[FAIL] latency %0d, fmt_pkg::LANE_MUL_LATENCY says %0d", lat, fmt_pkg::LANE_MUL_LATENCY);
+      $display("[FAIL] latency %0d, fmt_pkg::mul_latency(16, 16) says %0d", lat, fmt_pkg::mul_latency(16, 16));
     end
     $display("bf16Multiplier: %0d products against SoftFloat, %0d errors, latency %0d", checked, errs, lat);
     $display("RESULT: %s", errs == 0 ? "PASSED" : "FAILED");

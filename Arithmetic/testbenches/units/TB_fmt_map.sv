@@ -17,18 +17,18 @@ module TB_fmt_map;
 
 `ifdef FMT_INT8
   localparam string WANT_NAME = "int8";
-  localparam int WANT[16] = '{8, 32, 32, 32, 16, 4, 1, 3, 0, 11, 11, 0, 0, 1, 1, 3};  // widths, latencies, the HAS_ flags, POST_MUL_LATENCY
+  localparam int WANT[16] = '{8, 32, 32, 32, 16, 4, 1, 3, 0, 11, 11, 0, 0, 1, 1, 4};  // widths, latencies, the HAS_ flags, POST_MUL_LATENCY
   localparam int WANT_LOWEST = 32'h80, WANT_ONE = 1;
   localparam int WANT_BITS[5] = '{67, 54, 110, 83, 30};  // lane_params_t, requant_params_t, add_params_t, lane_entry_t, requant_scale_t
   localparam int WANT_KEEP = 1;  // DROPOUT_KEEP_SCALE, unused in int8
   localparam int WANT_LANE[4] = '{0, 7, 6, 5};  // EXPONENT_WIDTH, MANTISSA_WIDTH, HORNER_STEP_LATENCY, HORNER_COEFFICIENT_LAG
 `elsif FMT_BF16
   localparam string WANT_NAME = "bf16";
-  localparam int WANT[16] = '{16, 32, 16, 16, 16, 5, 8, 4, 7, 0, 0, 1, 1, 0, 0, 4};
+  localparam int WANT[16] = '{16, 32, 16, 16, 32, 5, 8, 10, 7, 0, 0, 1, 0, 0, 0, 10};  // the lanes compute in fp32
   localparam int WANT_LOWEST = 32'hFF80, WANT_ONE = 32'h3F80;
   localparam int WANT_BITS[5] = '{1, 1, 1, 1, 1};
   localparam int WANT_KEEP = 32'h4000;
-  localparam int WANT_LANE[4] = '{8, 7, 11, 4};
+  localparam int WANT_LANE[4] = '{8, 7, 17, 10};
 `else
   localparam string WANT_NAME = "fp32";
   localparam int WANT[16] = '{32, 32, 32, 32, 32, 11, 8, 10, 7, 0, 0, 1, 0, 0, 0, 10};  // fp32 has no float tail
@@ -80,7 +80,7 @@ module TB_fmt_map;
     // the latency functions at each width the wrappers take
     expect_eq("add_latency(ACC_DATA_WIDTH)", int'(add_latency(ACC_DATA_WIDTH)), HAS_REQUANT_EPILOGUE ? WANT[6] : 7);  // floats: fp32Adder without MESH
     expect_eq("mul_latency(DATA_WIDTH, ACC_DATA_WIDTH)", int'(mul_latency(DATA_WIDTH, ACC_DATA_WIDTH)), (DATA_WIDTH == 32) ? WANT[7] : WANT[5]);
-    expect_eq("mul_latency(DATA_WIDTH, DATA_WIDTH)", int'(mul_latency(DATA_WIDTH, DATA_WIDTH)), (HAS_REQUANT_EPILOGUE ? WANT[5] : WANT[7]));  // int8's fmt_mul is int8Multiplier (MUL_LATENCY) at every width
+    expect_eq("mul_latency(DATA_WIDTH, DATA_WIDTH)", int'(mul_latency(DATA_WIDTH, DATA_WIDTH)), HAS_REQUANT_EPILOGUE ? WANT[5] : (WANT_NAME == "bf16") ? 4 : WANT[7]);  // int8's fmt_mul is int8Multiplier (MUL_LATENCY) at every width; bf16's at 16 bits is bf16Multiplier
     if (WANT_NAME == "bf16") expect_eq("add_latency(16)", int'(add_latency(16)), WANT[8]);
     // the package functions on a few hand cases: 2 > 1, -1 > -2, +0 vs -0, ReLU of a negative and of a positive
 `ifdef FMT_INT8

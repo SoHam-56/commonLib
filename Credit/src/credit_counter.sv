@@ -17,10 +17,40 @@ module credit_counter #(parameter int MAX = 32, parameter int CRW = 1) (
   end else if (CRW > CW) begin : G_BAD_CRW  // the credit's high bits would be dropped silently
     $fatal(1, "credit_counter: CRW %0d is wider than the count's %0d bits (MAX %0d)", CRW, CW, MAX);
   end
-  always_ff @(posedge clk_i or negedge rstn_i)
-    if (!rstn_i) cnt <= '0;
-    else cnt <= cnt + CW'(credit_i) - CW'(put_i);
-  assign has_credit_o = cnt != 0;
+  // The put is often its producer's last decision, so it only picks between next counts found from the count: with one-bit credits the steps up
+  // and down are written as bit flips (a bit flips when all below it are 1, or 0), which synthesis cannot fold back into one adder behind the put.
+  if (CRW == 1) begin : G_STEP
+    logic [CW-1:0] up, dn;
+    always_comb
+      for (int i = 0; i < CW; i++) begin
+        automatic logic ones = 1'b1, zeros = 1'b1;
+        for (int j = 0; j < i; j++) begin
+          ones  &= cnt[j];
+          zeros &= !cnt[j];
+        end
+        up[i] = cnt[i] ^ ones;
+        dn[i] = cnt[i] ^ zeros;
+      end
+    logic some;  // cnt != 0 as a register: has_credit_o heads the producer's decision, with no compare ahead of it
+    always_ff @(posedge clk_i or negedge rstn_i)
+      if (!rstn_i) begin
+        cnt  <= '0;
+        some <= 1'b0;
+      end else begin
+        cnt  <= put_i ? (credit_i[0] ? cnt : dn) : (credit_i[0] ? up : cnt);
+        some <= put_i ? (credit_i[0] ? some : cnt != CW'(1)) : (credit_i[0] || some);
+      end
+    assign has_credit_o = some;
+`ifndef SYNTHESIS
+    a_some: assert property (@(posedge clk_i) disable iff (!rstn_i) some == (cnt != 0))
+      else $error("credit_counter: a_some: has_credit_o is %b with a count of %0d", some, cnt);
+`endif
+  end else begin : G_ADD
+    always_ff @(posedge clk_i or negedge rstn_i)
+      if (!rstn_i) cnt <= '0;
+      else cnt <= cnt + CW'(credit_i) - CW'(put_i);
+    assign has_credit_o = cnt != 0;
+  end
   assign count_o = cnt;
 `ifndef SYNTHESIS
   a_no_underflow: assert property (@(posedge clk_i) disable iff (!rstn_i) put_i |-> cnt != 0)

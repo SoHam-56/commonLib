@@ -46,7 +46,7 @@ package fmt_pkg;
   localparam int MUL_LATENCY = 4;  // mesh product: int8Multiplier (its operands registered, then intMulPipe's three stages)
   localparam int ADD_LATENCY = 1;  // fmt_add: int32Adder
   localparam int LANE_MUL_LATENCY = 3;  // lane multiply: int16Multiplier (intMulPipe, three stages: the 16-row tree registered halfway)
-  localparam int POST_MUL_LATENCY = 3;  // the lane post-scale's int24Multiplier (intMulPipe, three stages)
+  localparam int POST_MUL_LATENCY = 4;  // the lane post-scale's int24Multiplier (intMulPipe, four stages)
   localparam int LANE_ADD_LATENCY = 0;  // no lane add in int8: fmt_add is int32Adder only
   localparam int ACT_IN_LATENCY = 8;  // activation input stage: LANE_MUL_LATENCY + 5: q - z_in registered, the rescale product, then round, saturate, classify, base
   localparam int HORNER_STEP_LATENCY = 6;  // one register, then a fixed-point multiply-add, 5 cycles (the product over three, the shift, the add)
@@ -114,21 +114,21 @@ package fmt_pkg;
   localparam int ACC_DATA_WIDTH = 32;  // fp32 accumulator
   localparam int RESULT_DATA_WIDTH = 16;  // narrowed in the mesh reducer
   localparam int BIAS_DATA_WIDTH = 16;
-  localparam int ACTIVATION_DATA_WIDTH = 16;
+  localparam int ACTIVATION_DATA_WIDTH = 32;  // the lane computes in fp32: bf16 in widened, one rounding to bf16 out
   localparam int MUL_LATENCY = 5;  // bf16WideMultiplier (its operands registered; its add and its normalization a stage each)
   localparam int ADD_LATENCY = 8;  // the mesh's add (fmt_add MESH): fp32Adder's seven stages and its sum split over two (SPLIT_SUM)
-  localparam int LANE_MUL_LATENCY = 4;  // bf16Multiplier (its operands registered: the Horner loop's +1)
-  localparam int POST_MUL_LATENCY = 4;  // the float post multiply is the lane multiply
-  localparam int LANE_ADD_LATENCY = 7;  // bf16Adder: its operands registered (the Horner loop's +1), the result mux on its own stage
-  localparam int ACT_IN_LATENCY = 6;  // activation input stage: LANE_MUL_LATENCY + 2, the class rides beside the operand multiply, the operand registered before its mux
-  localparam int HORNER_STEP_LATENCY = 11;  // LANE_MUL_LATENCY + LANE_ADD_LATENCY
-  localparam int HORNER_COEFFICIENT_LAG = 4;  // the add issues as the product lands
+  localparam int LANE_MUL_LATENCY = 10;  // the lanes multiply in fp32: fp32Multiplier, as the fp32 build
+  localparam int POST_MUL_LATENCY = 10;  // the float post multiply is the lane multiply
+  localparam int LANE_ADD_LATENCY = 7;  // fp32Adder
+  localparam int ACT_IN_LATENCY = 14;  // activation input stage, as the fp32 build: LANE_MUL_LATENCY + 4
+  localparam int HORNER_STEP_LATENCY = 17;  // LANE_MUL_LATENCY + LANE_ADD_LATENCY
+  localparam int HORNER_COEFFICIENT_LAG = 10;  // the add issues as the product lands
   localparam int REQUANT_LATENCY = 0;
   localparam int QUANT_ADD_LATENCY = 0;
   localparam int DROPOUT_SCALE_LATENCY = 1;  // x * 2.0 is an exponent increment in dropout (one register), the multiplier's words
   localparam logic [DATA_WIDTH-1:0] LOWEST_VALUE = 16'hFF80;  // -Inf
   localparam logic [DATA_WIDTH-1:0] ONE_VALUE = 16'h3F80;
-  localparam bit HAS_FLOAT_TAIL = 1'b1;  // the lane's negative sigmoid past its Q set runs in fp32 on the tail
+  localparam bit HAS_FLOAT_TAIL = 1'b0;  // negative sigmoid past its pieces runs on the barrel MAC, as in fp32
   localparam bit HAS_REQUANT_EPILOGUE = 1'b0;
   localparam bit HAS_RESIDUAL_ADD = 1'b0;
   typedef logic lane_params_t;  // 1-bit dummies in floats
@@ -152,7 +152,7 @@ package fmt_pkg;
   localparam int LANE_MUL_LATENCY = 10;  // the lanes' fp32Multiplier: the Booth sums and the middle term over two cycles each (the Horner loop's +2)
   localparam int POST_MUL_LATENCY = 10;  // the float post multiply is the lane multiply
   localparam int LANE_ADD_LATENCY = 7;  // fp32Adder
-  localparam int ACT_IN_LATENCY = 13;  // activation input stage: LANE_MUL_LATENCY + 3, the class rides beside the operand multiply, the operand registered, then its split, then the mux
+  localparam int ACT_IN_LATENCY = 14;  // activation input stage: LANE_MUL_LATENCY + 4, the class rides beside the operand multiply, the operand registered, then its split's two later stages, then the mux
   localparam int HORNER_STEP_LATENCY = 17;  // LANE_MUL_LATENCY + LANE_ADD_LATENCY
   localparam int HORNER_COEFFICIENT_LAG = 10;
   localparam int REQUANT_LATENCY = 0;
@@ -257,7 +257,10 @@ package fmt_pkg;
   // fmt_mul's latency from data_width into ext_data_width bits: the mesh product (into ACC_DATA_WIDTH) takes MUL_LATENCY, a lane product LANE_MUL_LATENCY.
   function automatic int mul_latency(input int data_width, input int ext_data_width);
     // int8's fmt_mul is int8Multiplier at every EXT_DATA_WIDTH (LANE_MUL_LATENCY is int16Multiplier, which the lane instantiates itself);
-    // a float's is the widening multiplier into ACC_DATA_WIDTH, else the lane multiplier.
+    // a float's is the widening multiplier into ACC_DATA_WIDTH, else the lane multiplier (fp32 in bf16 too); 16 bits into 16 is bf16Multiplier.
+`ifdef FMT_BF16
+    if (data_width == 16 && ext_data_width == 16) return 4;
+`endif
     return (HAS_REQUANT_EPILOGUE || (ext_data_width == ACC_DATA_WIDTH && data_width != ACC_DATA_WIDTH)) ? MUL_LATENCY : LANE_MUL_LATENCY;
   endfunction
 
